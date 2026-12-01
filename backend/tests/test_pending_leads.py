@@ -360,6 +360,61 @@ def test_the_next_sap_import_undoes_neither_step(client, db, users, parag, tmp_p
     assert _owners(db) == _all_owned_by(muskan.id)
 
 
+def _import_one(db, tmp_path, code: str, person: str) -> Customer:
+    _import(db, tmp_path, f"{code},NEW {code},,,FG{code},2026-09-01,{person}\n")
+    db.expire_all()
+    return db.execute(select(Customer).where(Customer.sap_code == code)).scalar_one()
+
+
+def test_a_new_customer_of_an_inactive_person_goes_to_pending(
+    client, db, users, parag, tmp_path
+) -> None:
+    pending_leads.deactivate(db, parag)
+    db.commit()
+    # Matched the way every name is: not by capitals or spacing.
+    customer = _import_one(db, tmp_path, "C9601", "PARAG  sharma")
+    db.commit()
+    assert customer.owner_user_id == PENDING_LEADS_USER_ID
+    lead = db.execute(select(Lead).where(Lead.name == "NEW C9601")).scalar_one()
+    assert lead.assigned_to_user_id == PENDING_LEADS_USER_ID
+    headers = super_admin_headers(client)
+    assert client.get("/api/leads/pending", headers=headers).json()["total"] == 3
+
+    # And it can be handed out, customer and all.
+    muskan = users["Muskan Makhija"]
+    response = client.post(
+        "/api/leads/pending/assign",
+        headers=headers,
+        json={"lead_ids": [str(lead.id)], "to_user_id": str(muskan.id)},
+    )
+    assert response.status_code == 200, response.text
+    customer = _import_one(db, tmp_path, "C9601", "Parag Sharma")
+    assert customer.owner_user_id == muskan.id
+
+
+def test_every_other_sap_assignment_is_as_before(db, users, parag, tmp_path) -> None:
+    pending_leads.deactivate(db, parag)
+    db.commit()
+    muskan = users["Muskan Makhija"]
+    # An active person gets their customer; an unknown name or none, nobody.
+    assert _import_one(db, tmp_path, "C9611", muskan.name).owner_user_id == muskan.id
+    assert _import_one(db, tmp_path, "C9612", "No Such Person").owner_user_id is None
+    assert _import_one(db, tmp_path, "C9613", "").owner_user_id is None
+    # An existing customer is never taken off its owner, or given one.
+    assert _import_one(db, tmp_path, "C9611", "Parag Sharma").owner_user_id == muskan.id
+    assert _import_one(db, tmp_path, "C9612", "Parag Sharma").owner_user_id is None
+
+
+def test_an_active_namesake_wins_over_an_inactive_one(
+    db, users, parag, tmp_path
+) -> None:
+    pending_leads.deactivate(db, parag)
+    namesake = users["Muskan Makhija"]
+    namesake.name = "Parag Sharma"
+    db.commit()
+    assert _import_one(db, tmp_path, "C9621", "Parag Sharma").owner_user_id == namesake.id
+
+
 # -------------------------------------------------------------- the CLI
 def test_the_command_previews_without_changing_anything(db, parag, capsys) -> None:
     assert deactivate_users.preview(db, [parag.username, "kevin"]) == 2

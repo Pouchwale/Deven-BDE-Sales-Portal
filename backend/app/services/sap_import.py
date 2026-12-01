@@ -25,7 +25,9 @@ import brings each customer IN THE FILE up to date, and never guesses:
 Ownership comes from the export's own Sales Person column, matched against
 portal accounts by name. An unmatched salesperson never unassigns anybody: a
 new account is left unowned, an existing one keeps its owner, and the SAP
-spelling is reported instead of being silently dropped.
+spelling is reported instead of being silently dropped. One exception: a NEW
+account whose salesperson is an inactive portal account goes to Pending
+Leads (when that account exists), where the Super Admin hands it out.
 """
 from __future__ import annotations
 
@@ -41,6 +43,7 @@ from sqlalchemy.orm import Session
 from app.core import text, validators
 from app.core.config import settings
 from app.core.constants import (
+    PENDING_LEADS_USER_ID,
     AuditAction,
     EntityType,
     ImportStatus,
@@ -181,8 +184,13 @@ def import_rows(
     # Only ACTIVE accounts can be given work by the file - the same rule the
     # portal's own assignment enforces. A Sales Person who matches only a
     # deactivated account is reported as unmatched, exactly like an unknown
-    # name: a new customer is left unowned, an existing one keeps its owner.
+    # name, and an existing customer keeps its owner. Only a NEW customer is
+    # treated differently: Pending Leads holds it instead of nobody.
     owners = {_match_key(u.name): u for u in users if u.is_active}
+    inactive_names = {_match_key(u.name) for u in users if not u.is_active}
+    holding = next(
+        (u for u in users if u.id == PENDING_LEADS_USER_ID and u.is_active), None
+    )
     names: dict[uuid.UUID | None, str] = {u.id: u.name for u in users}
 
     batch = SapImport(
@@ -253,6 +261,9 @@ def import_rows(
             select(Customer).where(Customer.sap_code == code)
         ).scalar_one_or_none()
         if customer is None:
+            # `owner` is None here, so no active account has this name.
+            if owner is None and _match_key(latest.sales_person) in inactive_names:
+                owner = holding
             customer = Customer(
                 sap_code=code,
                 name=latest.name,

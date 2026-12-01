@@ -13,11 +13,12 @@ from app.core.deps import (
     CurrentUser,
     DbSession,
     LeadershipUser,
+    SuperAdminUser,
     VisibilityScope,
     client_ip,
 )
 from app.core.errors import invalid
-from app.schemas.common import MAX_PAGE, MAX_PAGE_SIZE, Page
+from app.schemas.common import MAX_PAGE, MAX_PAGE_SIZE, Message, Page
 from app.schemas.lead import (
     HandoffLog,
     LeadActivityCreate,
@@ -29,11 +30,13 @@ from app.schemas.lead import (
     LeadStats,
     LeadStatusChange,
     LeadUpdate,
+    PendingAssign,
 )
 from app.schemas.messaging import ComposedMessageOut, SentBody
 from app.services import leads as lead_service
 from app.services import feedback_requests
 from app.services import messaging
+from app.services import pending_leads
 
 # Creating and assigning work requires MANAGER or above (plan v3 s7.3), which
 # is what LeadershipUser resolves to.
@@ -133,6 +136,50 @@ def handoff_log(
     before /{lead_id}, which would otherwise read "handoffs" as an id."""
     return HandoffLog.model_validate(
         lead_service.handoff_log(db, scope, page=page, page_size=page_size)
+    )
+
+
+@router.get("/pending", response_model=Page[LeadOut])
+def list_pending_leads(
+    _: SuperAdminUser,
+    db: DbSession,
+    search: str | None = Query(default=None, max_length=120),
+    page: int = Query(default=1, ge=1, le=MAX_PAGE),
+    page_size: int = Query(default=25, ge=1, le=MAX_PAGE_SIZE),
+) -> Page[LeadOut]:
+    """Inactive people's leads, waiting for a Super Admin to hand them out.
+    Declared before /{lead_id}, like /handoffs."""
+    rows, total = pending_leads.list_pending(
+        db, search=search, page=page, page_size=page_size
+    )
+    names = lead_service.decorate(db, rows)
+    return Page[LeadOut](
+        items=[_to_out(lead, names) for lead in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/pending/assign", response_model=Message)
+def assign_pending_leads(
+    payload: PendingAssign,
+    request: Request,
+    actor: SuperAdminUser,
+    db: DbSession,
+) -> Message:
+    """Give pending leads, and everything tied to them, to one person."""
+    receiver, moved = pending_leads.assign(
+        db,
+        actor,
+        payload.lead_ids,
+        payload.to_user_id,
+        ip_address=client_ip(request),
+    )
+    db.commit()
+    count = len(moved.leads)
+    return Message(
+        message=f"{receiver.name} now has {count} lead{'' if count == 1 else 's'}."
     )
 
 

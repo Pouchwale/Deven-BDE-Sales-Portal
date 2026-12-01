@@ -17,6 +17,7 @@ import { Suspense, useState } from "react";
 
 import { StatTile, StatTileSkeleton } from "@/components/dashboard/StatTile";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { PendingLeads } from "@/components/leads/PendingLeads";
 import { FilterBar } from "@/components/ui/FilterBar";
 import { Avatar } from "@/components/ui/Avatar";
 import { Badge } from "@/components/ui/Badge";
@@ -40,7 +41,7 @@ import {
   CLOSED_LEAD_STATUSES,
   isStale,
 } from "@/lib/leads";
-import { isAdmin, isLeadership } from "@/lib/roles";
+import { isAdmin, isLeadership, isSuperAdmin } from "@/lib/roles";
 import { useAsync, useDebounced } from "@/lib/useAsync";
 import type { LeadStatus } from "@/types/api";
 
@@ -74,7 +75,8 @@ function LeadsInner() {
    * "Assigned by me". An administrator only assigns - "My work" is an empty
    * page for them, and an empty page that never fills reads as a broken one.
    *
-   *   Admin / Super Admin   Assigned by me · All leads
+   *   Super Admin           Assigned by me · Pending leads · All leads
+   *   Admin                 Assigned by me · All leads
    *   Manager               My work · Assigned by me · All leads
    *   BDE / Sales           My work · All leads
    *
@@ -83,6 +85,9 @@ function LeadsInner() {
    */
   const assigns = isLeadership(user?.role);
   const carriesOwnWork = !isAdmin(user?.role);
+  // Only a Super Admin hands out inactive people's leads (the server
+  // refuses everybody else).
+  const handsOutPending = isSuperAdmin(user?.role);
   // A manager can hand an open lead they hold to their own team (the server
   // applies the same rule).
   const canTransfer = (lead: { assigned_to_user_id: string | null; status: string }) =>
@@ -184,6 +189,15 @@ function LeadsInner() {
     [handoffPage, nonce],
   );
 
+  // Just the number for the tab; the tab itself loads its own rows.
+  const pendingCount = useAsync(
+    (signal) =>
+      handsOutPending
+        ? api.leads.pending({ page_size: 1 }, signal)
+        : Promise.resolve(null),
+    [handsOutPending, nonce],
+  );
+
   const assignedTotal = assignedByMe.data?.reduce((sum, row) => sum + row.count, 0) ?? 0;
 
   function setTab(next: string) {
@@ -276,6 +290,15 @@ function LeadsInner() {
                   key: "assigned-by-me",
                   label: "Assigned by me",
                   count: assignedTotal,
+                },
+              ]
+            : []),
+          ...(handsOutPending
+            ? [
+                {
+                  key: "pending",
+                  label: "Pending leads",
+                  count: pendingCount.data?.total,
                 },
               ]
             : []),
@@ -390,6 +413,11 @@ function LeadsInner() {
             ) : null}
           </Card>
         </div>
+      ) : null}
+
+      {/* ------------------------------------------------ pending leads */}
+      {tab === "pending" && handsOutPending ? (
+        <PendingLeads reloadKey={nonce} onOpen={setOpenLead} onAssigned={reload} />
       ) : null}
 
       {/* ------------------------------------- assigned by me / all leads */}

@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from app.core import password_vault
 from app.core import sessions as session_store
 from app.core.config import settings
-from app.core.constants import AuditAction, EntityType, ErrorCode
+from app.core.constants import PENDING_LEADS_USER_ID, AuditAction, EntityType, ErrorCode
 from app.core.deps import (
     AuthenticatedUser,
     DbSession,
@@ -178,7 +178,9 @@ def login(
             )
         raise _login_failed(db, user, ip, "bad_credentials")
 
-    if not user.is_active:
+    # Nobody is Pending Leads: it only holds work, so even a correct
+    # password (say, after a reset) does not open it.
+    if not user.is_active or user.id == PENDING_LEADS_USER_ID:
         raise _login_failed(db, user, ip, "inactive")
 
     user.failed_login_count = 0

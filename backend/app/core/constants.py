@@ -10,7 +10,13 @@ No literal status string appears anywhere else in the codebase.
 """
 from __future__ import annotations
 
+import uuid
 from enum import StrEnum
+from typing import Final
+
+#: The Pending Leads holding account (services/pending_leads.py). A fixed
+#: id, not a name or username, so renaming the account cannot lose it.
+PENDING_LEADS_USER_ID: Final = uuid.UUID("7d0f3c52-5b1e-4c8e-9a64-2f1be6c0a001")
 
 
 # ------------------------------------------------------------------ roles

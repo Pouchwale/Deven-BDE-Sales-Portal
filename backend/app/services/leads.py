@@ -22,6 +22,7 @@ from app.core.constants import (
     REOPEN_LEAD_STATUS,
     MANUAL_ACTIVITY_TYPES,
     OPEN_LEAD_STATUSES,
+    PENDING_LEADS_USER_ID,
     AuditAction,
     EntityType,
     ErrorCode,
@@ -30,7 +31,7 @@ from app.core.constants import (
     LeadStatus,
     NotificationType,
 )
-from app.core.errors import forbidden, invalid, not_found
+from app.core.errors import conflict, forbidden, invalid, not_found
 from app.db.base import utcnow
 from app.models.lead import Lead, LeadActivity, LeadHandoff
 from app.models.org import User
@@ -332,6 +333,13 @@ def update_lead(
     assignee: User | None = None
 
     if new_assignee_id is not None and new_assignee_id != lead.assigned_to_user_id:
+        if lead.assigned_to_user_id == PENDING_LEADS_USER_ID:
+            # This edit moves the lead alone; pending_leads.assign also
+            # moves its customer, invoices and references.
+            raise conflict(
+                "This lead is in Pending Leads. A Super Admin assigns it from "
+                "the Pending leads tab."
+            )
         previous = (
             db.get(User, lead.assigned_to_user_id) if lead.assigned_to_user_id else None
         )

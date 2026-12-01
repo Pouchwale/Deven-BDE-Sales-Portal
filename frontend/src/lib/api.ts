@@ -628,6 +628,15 @@ export const api = {
         method: "POST",
         body: { to_user_id: toUserId, reason: reason || null },
       }),
+    /** Super Admin: inactive people's leads waiting to be handed out. */
+    pending: (query?: Query, signal?: AbortSignal) =>
+      request<Page<Lead>>("/api/leads/pending", { query, signal }),
+    /** All or none: moves each lead with its customer and references. */
+    assignPending: (leadIds: string[], toUserId: string) =>
+      request<{ message: string }>("/api/leads/pending/assign", {
+        method: "POST",
+        body: { lead_ids: leadIds, to_user_id: toUserId },
+      }),
     /** Every lead passed on that the caller may see, with the counts. */
     handoffs: (query?: Query, signal?: AbortSignal) =>
       request<HandoffLog>("/api/leads/handoffs", { query, signal }),

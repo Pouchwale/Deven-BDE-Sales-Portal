@@ -98,6 +98,13 @@ class LeadPassOn(BaseModel):
     reason: str | None = Field(default=None, max_length=2000)
 
 
+class PendingAssign(BaseModel):
+    """Super Admin: hand leads out of Pending Leads."""
+
+    lead_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+    to_user_id: uuid.UUID
+
+
 class LeadHandoffOut(BaseModel):
     id: uuid.UUID
     lead_id: uuid.UUID

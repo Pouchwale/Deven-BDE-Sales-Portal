@@ -40,6 +40,9 @@ export interface User {
   email: string;
   /** Short sign-in name, e.g. "navya". */
   username: string | null;
+  /** Their GP3 ID when GP3 checks their password. Their name, username
+   *  and password are then managed in GP3, not here. */
+  gp3_code: string | null;
   phone: string | null;
   role: Role;
   title: string | null;

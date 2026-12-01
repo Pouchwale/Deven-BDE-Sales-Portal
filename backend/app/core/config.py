@@ -415,6 +415,14 @@ class Settings(BaseSettings):
                 warnings.append("SAP_DATA_FILE should be an absolute path")
             elif not path.exists():
                 warnings.append("SAP_DATA_FILE does not exist; SAP sync will find nothing")
+        if not self.gp3_configured and any(
+            value.strip()
+            for value in (self.MASTER_URL, self.MASTER_API_KEY, self.MASTER_APP_CODE)
+        ):
+            warnings.append(
+                "GP3 sign-in needs all of MASTER_URL, MASTER_API_KEY and "
+                "MASTER_APP_CODE; linked accounts cannot sign in"
+            )
         if self.CHAT_ENABLED and not self.GROQ_API_KEY.strip():
             warnings.append("CHAT_ENABLED is on but GROQ_API_KEY is blank; the assistant is disabled")
         if not self.TRUSTED_PROXIES.strip():
@@ -466,6 +474,13 @@ class Settings(BaseSettings):
             if name and name not in models:
                 models.append(name)
         return models
+
+    @property
+    def gp3_configured(self) -> bool:
+        return all(
+            value.strip()
+            for value in (self.MASTER_URL, self.MASTER_API_KEY, self.MASTER_APP_CODE)
+        )
 
     @property
     def sap_push_enabled(self) -> bool:
@@ -577,6 +592,15 @@ class Settings(BaseSettings):
     SAP_PUSH_SECRET: str = ""
     #: How far a push's clock may be out of step before it is refused.
     SAP_PUSH_MAX_SKEW_SECONDS: int = 300
+
+    # ----------------------------------------------------------- GP3 sign-in
+    #: The GP3 master portal that checks linked accounts' passwords
+    #: (app/services/gp3.py). All three are needed. Env only, never
+    #: app_settings, and never committed. Without them, linked accounts
+    #: cannot sign in; accounts that are not linked are unaffected.
+    MASTER_URL: str = ""
+    MASTER_API_KEY: str = ""
+    MASTER_APP_CODE: str = ""
 
     # ----------------------------------------------------------- keepalive
     #: Ping this service's own public URL on a timer so Render's free tier

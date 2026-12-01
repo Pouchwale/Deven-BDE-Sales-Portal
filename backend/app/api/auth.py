@@ -37,7 +37,7 @@ from app.schemas.user import (
     TokenResponse,
     UserOut,
 )
-from app.services import audit, super_admin_env
+from app.services import audit, gp3, super_admin_env
 from app.services import users as user_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -78,6 +78,12 @@ def _clear_session_cookies(response: Response) -> None:
             httponly=httponly,
             samesite=settings.COOKIE_SAMESITE,
         )
+
+
+def user_out(user: User, link: gp3.Link | None) -> UserOut:
+    out = UserOut.model_validate(user)
+    out.gp3_code = link.employee_code if link else None
+    return out
 
 
 def _login_failed(db: DbSession, user: User | None, ip: str | None, reason: str) -> ApiError:
@@ -157,7 +163,32 @@ def login(
         burn_password_check(payload.password)
         raise _login_failed(db, user, ip, "locked")
 
-    if not verify_password(payload.password, user.hashed_password):
+    link = gp3.get_link(db, user.id)
+    if link is None:
+        accepted = verify_password(payload.password, user.hashed_password)
+    else:
+        # GP3 checks this one. Its old portal password no longer works,
+        # even while GP3 is down. An inactive person's password is not
+        # sent anywhere.
+        if not user.is_active:
+            raise _login_failed(db, user, ip, "inactive")
+        answer = gp3.check_password(link, payload.password)
+        if answer is gp3.Answer.UNAVAILABLE:
+            # Not their mistake, so it does not count towards a lockout.
+            # And never 502, 503 or 504: the sign-in page takes those to mean
+            # this server is waking up and sends the password again and
+            # again, which could lock the person out of GP3 itself.
+            _login_failed(db, user, ip, "gp3_unavailable")
+            raise ApiError(
+                ErrorCode.GP3_UNAVAILABLE,
+                "GP3 sign-in is not responding. Please try again in a minute.",
+                status_code=status.HTTP_424_FAILED_DEPENDENCY,
+            )
+        if answer is gp3.Answer.REFUSED:
+            raise _login_failed(db, user, ip, "gp3_refused")
+        accepted = answer is gp3.Answer.ACCEPTED
+
+    if not accepted:
         user.failed_login_count = (user.failed_login_count or 0) + 1
         if user.failed_login_count >= settings.LOGIN_LOCKOUT_THRESHOLD:
             user.locked_until = now + timedelta(minutes=settings.LOGIN_LOCKOUT_MINUTES)
@@ -188,8 +219,10 @@ def login(
     user.last_login_at = now
     user.last_login_ip = ip
     # The password was just proven; keep the Super Admin's readable copy of it
-    # current (repairs copies made under a different key).
-    password_vault.refresh_copy(user, payload.password)
+    # current (repairs copies made under a different key). Never a GP3
+    # password: the portal does not keep those.
+    if link is None:
+        password_vault.refresh_copy(user, payload.password)
     row, raw_secret = session_store.create_session(
         db, user, ip_address=ip, user_agent=request.headers.get("User-Agent")
     )
@@ -208,7 +241,7 @@ def login(
     _set_session_cookies(response, raw_secret, csrf)
     return TokenResponse(
         must_change_password=user.must_change_password,
-        user=UserOut.model_validate(user),
+        user=user_out(user, link),
         csrf_token=csrf,
     )
 
@@ -243,9 +276,9 @@ def logout(request: Request, response: Response, db: DbSession) -> Message:
 
 
 @router.get("/me", response_model=UserOut)
-def me(user: AuthenticatedUser) -> UserOut:
+def me(user: AuthenticatedUser, db: DbSession) -> UserOut:
     """Reachable while must_change_password is set, so the UI can greet you."""
-    return UserOut.model_validate(user)
+    return user_out(user, gp3.get_link(db, user.id))
 
 
 @router.post("/change-password", response_model=Message)
@@ -256,6 +289,7 @@ def change_password(
     user: AuthenticatedUser,
     db: DbSession,
 ) -> Message:
+    gp3.require_not_linked(db, user.id, "password")
     if not verify_password(payload.old_password, user.hashed_password):
         raise unauthorized("Your current password is incorrect.")
     if payload.confirm_password is not None and payload.confirm_password != payload.new_password:

@@ -45,6 +45,11 @@ os.environ["SAP_DATA_FILE"] = str(Path(__file__).parent / "fixtures" / "sap_invo
 # test_admin_sap_import.py covers the SAP -> lead link explicitly.
 os.environ["SAP_LINK_LEADS"] = "false"
 os.environ["SAP_AUTO_SYNC"] = "false"
+# The developer's .env holds the real GP3 key. No test may ever reach GP3;
+# test_gp3.py sets made-up values and replaces the request itself.
+os.environ["MASTER_URL"] = ""
+os.environ["MASTER_API_KEY"] = ""
+os.environ["MASTER_APP_CODE"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select, text  # noqa: E402

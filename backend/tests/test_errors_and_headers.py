@@ -166,7 +166,12 @@ def test_real_app_health_has_headers_and_no_secrets(client: TestClient) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert set(body) <= {"status", "app", "version", "env", "environment", "database", "commit"}
+    assert set(body) <= {
+        "status", "app", "version", "env", "environment", "database", "commit",
+        "gp3_sign_in",
+    }
+    # Public, so it may only ever say whether GP3 is set up: no address or key.
+    assert body["gp3_sign_in"] in {"configured", "off"}
     for name, value in EXPECTED_HEADERS.items():
         assert response.headers.get(name) == value, name
 

@@ -364,10 +364,12 @@ export function UserDetailPanel({
           ) : null}
           {user?.can_act_on ? (
             <>
-              <Button variant="secondary" onClick={onSetPassword}>
-                <KeyRound className="size-3.5" aria-hidden />
-                Change password
-              </Button>
+              {user.gp3_code ? null : (
+                <Button variant="secondary" onClick={onSetPassword}>
+                  <KeyRound className="size-3.5" aria-hidden />
+                  Change password
+                </Button>
+              )}
               <Button onClick={onEdit}>
                 <Pencil className="size-3.5" aria-hidden />
                 Edit account
@@ -384,7 +386,14 @@ export function UserDetailPanel({
             <dd className="break-all font-medium text-content">{user.email}</dd>
             <dt className="text-subtle">Username</dt>
             <dd className="font-medium text-content">{user.username ?? "—"}</dd>
-            {canRevealPassword ? (
+            {user.gp3_code ? (
+              <>
+                <dt className="text-subtle">GP3 ID</dt>
+                <dd className="font-medium text-content">{user.gp3_code}</dd>
+                <dt className="text-subtle">Password</dt>
+                <dd className="text-content">Managed in GP3</dd>
+              </>
+            ) : canRevealPassword ? (
               <>
                 <dt className="text-subtle">Password</dt>
                 <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -409,13 +418,17 @@ export function UserDetailPanel({
             <dd className="text-content" title={formatDateTime(user.last_login_at)}>
               {user.last_login_at ? formatRelative(user.last_login_at) : "Never"}
             </dd>
-            <dt className="text-subtle">Password set</dt>
-            <dd className="text-content">
-              {user.password_changed_at ? formatDateTime(user.password_changed_at) : "—"}
-              {user.must_change_password ? (
-                <span className="ml-1.5 text-[12px] text-warning">(change required)</span>
-              ) : null}
-            </dd>
+            {user.gp3_code ? null : (
+              <>
+                <dt className="text-subtle">Password set</dt>
+                <dd className="text-content">
+                  {user.password_changed_at ? formatDateTime(user.password_changed_at) : "—"}
+                  {user.must_change_password ? (
+                    <span className="ml-1.5 text-[12px] text-warning">(change required)</span>
+                  ) : null}
+                </dd>
+              </>
+            )}
             <dt className="text-subtle">Role</dt>
             <dd><RoleBadge role={user.role} /></dd>
             <dt className="text-subtle">Team</dt>

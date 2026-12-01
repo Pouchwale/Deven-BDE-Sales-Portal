@@ -19,8 +19,14 @@ import { useAuth } from "@/lib/auth";
  *  an account exists; the page must not leak it through its wording either. */
 const GENERIC_FAILURE = "Incorrect username or password.";
 
+/** The server's code for "GP3 could not check this password". */
+const GP3_UNAVAILABLE = "GP3_UNAVAILABLE";
+
 function signInErrorMessage(cause: unknown): string {
   if (cause instanceof ApiError) {
+    // GP3, which checks this password, did not answer. The server's own
+    // words say so; it is not a verdict on what was typed.
+    if (cause.code === GP3_UNAVAILABLE) return cause.message;
     // Wrong credentials: one message for every case (unknown account, wrong
     // password, malformed body), so the form never reveals whether an account
     // exists. This is the ONLY branch that is a verdict on what was typed.
@@ -54,6 +60,9 @@ function signInErrorMessage(cause: unknown): string {
  *  retries. A real server error carries the portal's own error code; a gateway
  *  failure, a dead socket or a platform throttle does not. */
 function serverUnavailable(cause: ApiError): boolean {
+  // This server answered; GP3 did not. Never resend automatically: each
+  // try could count as a wrong password in GP3 and lock the person there.
+  if (cause.code === GP3_UNAVAILABLE) return false;
   if (cause.code === "NETWORK_ERROR" || cause.code === SERVER_UNAVAILABLE) return true;
   if ([502, 503, 504].includes(cause.status)) return true;
   // A hibernating/throttled instance (Render's "hibernate-rate-limited")

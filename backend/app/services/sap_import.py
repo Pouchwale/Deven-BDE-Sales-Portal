@@ -57,7 +57,7 @@ from app.models.customer import Customer, InvoiceLine, SapImport
 from app.models.lead import Lead, LeadActivity
 from app.models.org import User
 from app.models.post_sale import PostSaleRecord
-from app.services import audit
+from app.services import audit, gp3
 from app.services.customer_source import COLUMN_MAP, CustomerRow, CustomerSource
 
 _WHITESPACE = re.compile(r"\s+")
@@ -186,8 +186,18 @@ def import_rows(
     # deactivated account is reported as unmatched, exactly like an unknown
     # name, and an existing customer keeps its owner. Only a NEW customer is
     # treated differently: Pending Leads holds it instead of nobody.
-    owners = {_match_key(u.name): u for u in users if u.is_active}
+    # SAP keeps using the name somebody had before they were renamed to
+    # match GP3, so that name still finds them. A current name wins.
+    by_id = {u.id: u for u in users}
+    former = [
+        (_match_key(name), by_id[user_id])
+        for user_id, name in gp3.previous_names(db)
+        if user_id in by_id
+    ]
+    owners = {name: u for name, u in former if u.is_active}
+    owners.update({_match_key(u.name): u for u in users if u.is_active})
     inactive_names = {_match_key(u.name) for u in users if not u.is_active}
+    inactive_names |= {name for name, u in former if not u.is_active}
     holding = next(
         (u for u in users if u.id == PENDING_LEADS_USER_ID and u.is_active), None
     )

@@ -215,7 +215,14 @@ export default function AdminUsersPage() {
                                 <span className="font-medium text-muted">@{person.username}</span>
                               ) : null}
                               <span className="truncate">{person.email}</span>
-                              {isSuperAdmin(actor?.role) ? (
+                              {person.gp3_code ? (
+                                <>
+                                  <span className="text-subtle/40">•</span>
+                                  <span title="Signs in with their GP3 username and password">
+                                    GP3 ID {person.gp3_code}
+                                  </span>
+                                </>
+                              ) : isSuperAdmin(actor?.role) ? (
                                 <>
                                   <span className="text-subtle/40">•</span>
                                   <PasswordReveal
@@ -479,14 +486,16 @@ function RowActions({
               onEdit();
             }}
           />
-          <MenuItem
-            icon={KeyRound}
-            label="Change password"
-            onClick={() => {
-              setOpen(false);
-              onReset();
-            }}
-          />
+          {person.gp3_code ? null : (
+            <MenuItem
+              icon={KeyRound}
+              label="Change password"
+              onClick={() => {
+                setOpen(false);
+                onReset();
+              }}
+            />
+          )}
           {person.is_locked ? (
             <MenuItem
               icon={Unlock}

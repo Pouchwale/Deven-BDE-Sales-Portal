@@ -77,6 +77,8 @@ class UserOut(ORMModel):
     name: str
     email: str
     username: str | None = None
+    #: Their GP3 ID when GP3 checks their password; null otherwise.
+    gp3_code: str | None = None
     phone: str | None = None
     role: str
     title: str | None = None

@@ -22,7 +22,7 @@ from app.core import password_vault, usernames
 from app.db.base import as_naive_utc, utcnow
 from app.models.org import Department, Team, User
 from app.models.system import AuditEvent
-from app.services import audit
+from app.services import audit, gp3
 
 # Fields worth recording in the audit trail when a user changes.
 _AUDITED_FIELDS = (
@@ -336,6 +336,10 @@ def update_user(
             db, str(changes["username"]), exclude=target.id
         )
 
+    for field in ("name", "username"):
+        if field in changes and changes[field] != getattr(target, field):
+            gp3.require_not_linked(db, target.id, field)
+
     if "team_id" in changes and changes["team_id"] != target.team_id:
         _validate_team(db, changes["team_id"])
 
@@ -401,6 +405,8 @@ def update_self(
     Role, manager and active status are not settable here at all, so there is
     no path - not even for a SUPER_ADMIN - to change them on yourself.
     """
+    if changes.get("name") is not None and changes["name"] != user.name:
+        gp3.require_not_linked(db, user.id, "name")
     before = snapshot(user)
     for field in ("name", "phone"):
         if field in changes and changes[field] is not None:
@@ -444,6 +450,7 @@ def reset_password(
     the person holds, so a compromised session dies with the old password.
     """
     require_actionable(db, actor, target)
+    gp3.require_not_linked(db, target.id, "password")
     if not new_password:
         raise invalid("Enter the new password.", field="new_password")
     _check_password(new_password, email=target.email, name=target.name)
@@ -494,6 +501,8 @@ def reveal_password(
     """
     if actor.role != Role.SUPER_ADMIN:
         raise forbidden("Only the Super Admin can view passwords.")
+    # What is stored is their old portal password, which no longer works.
+    gp3.require_not_linked(db, target.id, "password")
     password = password_vault.decrypt(target.password_encrypted)
     audit.record(
         db,

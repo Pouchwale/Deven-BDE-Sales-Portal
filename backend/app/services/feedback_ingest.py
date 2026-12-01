@@ -36,7 +36,7 @@ from app.db.base import utcnow
 from app.models.customer import CustomerActivity
 from app.models.feedback import Feedback, FeedbackDepartmentRating
 from app.models.org import Department, User
-from app.services import customer_timeline
+from app.services import customer_timeline, gp3
 from app.services.feedback_mapping import (
     ColumnResolution,
     normalise_header,
@@ -61,7 +61,16 @@ def department_index(db: Session) -> dict[str, Department]:
 
 
 def user_index(db: Session) -> dict[str, uuid.UUID]:
-    return {key(u.name): u.id for u in db.execute(select(User)).scalars()}
+    users = list(db.execute(select(User)).scalars())
+    ids = {u.id for u in users}
+    # The sheet may still use a name from before a GP3 rename.
+    index = {
+        key(name): user_id
+        for user_id, name in gp3.previous_names(db)
+        if user_id in ids
+    }
+    index.update({key(u.name): u.id for u in users})
+    return index
 
 
 def parse_row(

@@ -243,10 +243,16 @@ export function UserFormDialog({
     >
       <form id="user-form" onSubmit={onSubmit} className="space-y-4" noValidate>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Full name" htmlFor="name" required>
+          <Field
+            label="Full name"
+            htmlFor="name"
+            required
+            hint={user?.gp3_code ? "Comes from GP3. Change it there." : undefined}
+          >
             <Input
               id="name"
               required
+              disabled={Boolean(user?.gp3_code)}
               minLength={2}
               value={form.name}
               onChange={(event) => set("name", event.target.value)}
@@ -268,13 +274,16 @@ export function UserFormDialog({
             label="Username"
             htmlFor="username"
             hint={
-              editing
-                ? "What they type to sign in, instead of the full email."
-                : "Leave blank to use their first name."
+              user?.gp3_code
+                ? "Comes from GP3. Change it there."
+                : editing
+                  ? "What they type to sign in, instead of the full email."
+                  : "Leave blank to use their first name."
             }
           >
             <Input
               id="username"
+              disabled={Boolean(user?.gp3_code)}
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}

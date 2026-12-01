@@ -40,6 +40,7 @@ from app.schemas.user import (
     UserOut,
     UserUpdate,
 )
+from app.services import gp3
 from app.services import users as user_service
 
 router = APIRouter(tags=["users"])
@@ -52,10 +53,14 @@ def _to_detail(
     *,
     report_count: int | None = None,
     scope: set[uuid.UUID] | authority._All | None = None,
+    gp3_codes: dict[uuid.UUID, str] | None = None,
 ) -> UserDetail:
-    """`report_count` and `scope` let a listing compute those once for the
-    whole page instead of once per person."""
+    """`report_count`, `scope` and `gp3_codes` let a listing compute those
+    once for the whole page instead of once per person."""
     detail = UserDetail.model_validate(user)
+    if gp3_codes is None:
+        gp3_codes = gp3.codes_for(db, [user])
+    detail.gp3_code = gp3_codes.get(user.id)
     detail.is_locked = user_service.is_locked(user)
     detail.manager_name = user.manager.name if user.manager else None
     detail.team_name = user.team.name if user.team else None
@@ -134,10 +139,16 @@ def list_users(
                 .group_by(User.manager_id)
             ).all()
         )
+    gp3_codes = gp3.codes_for(db, rows)
     return Page[UserDetail](
         items=[
             _to_detail(
-                db, actor, u, report_count=report_counts.get(u.id, 0), scope=scope
+                db,
+                actor,
+                u,
+                report_count=report_counts.get(u.id, 0),
+                scope=scope,
+                gp3_codes=gp3_codes,
             )
             for u in rows
         ],
@@ -394,7 +405,9 @@ def update_me(
     )
     db.commit()
     db.refresh(user)
-    return UserOut.model_validate(user)
+    out = UserOut.model_validate(user)
+    out.gp3_code = gp3.codes_for(db, [user]).get(user.id)
+    return out
 
 
 # --------------------------------------------------------------- lookups

@@ -157,6 +157,8 @@ def health() -> dict[str, str]:
         # The dialect comes from the configured URL; no connection is made.
         "database": engine.dialect.name,
         "commit": os.environ.get("RENDER_GIT_COMMIT", "").strip()[:7] or "unknown",
+        # Only whether the GP3 settings are present, never what they are.
+        "gp3_sign_in": "configured" if settings.gp3_configured else "off",
     }
 
 

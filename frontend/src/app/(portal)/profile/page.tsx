@@ -99,6 +99,9 @@ export default function ProfilePage() {
             {user.title ? (
               <p className="mt-2 text-[12.5px] text-subtle">{user.title}</p>
             ) : null}
+            {user.gp3_code ? (
+              <p className="mt-2 text-[12.5px] text-subtle">GP3 ID {user.gp3_code}</p>
+            ) : null}
             <p className="mt-4 text-[11.5px] text-subtle">
               Member since {formatDate(user.created_at)}
             </p>
@@ -110,7 +113,11 @@ export default function ProfilePage() {
           <Card>
             <CardHeader className="block">
               <CardTitle>Your details</CardTitle>
-              <CardDescription>Name and phone number are yours to change.</CardDescription>
+              <CardDescription>
+                {user.gp3_code
+                  ? "Your phone number is yours to change. Your name comes from GP3."
+                  : "Name and phone number are yours to change."}
+              </CardDescription>
             </CardHeader>
             <CardBody>
               <form onSubmit={saveProfile} className="space-y-4" noValidate>
@@ -119,6 +126,7 @@ export default function ProfilePage() {
                     <Input
                       id="profile-name"
                       required
+                      disabled={Boolean(user.gp3_code)}
                       minLength={2}
                       value={name}
                       onChange={(event) => setName(event.target.value)}
@@ -154,12 +162,18 @@ export default function ProfilePage() {
 
           {/* -------------------------------------------- security */}
           <Card id="security" className="scroll-mt-20">
-            <CardHeader className="block">
-              <CardTitle>Security · Change password</CardTitle>
+            {/* With no form under it, the header needs no line below. */}
+            <CardHeader className={user.gp3_code ? "block border-b-0" : "block"}>
+              <CardTitle>
+                {user.gp3_code ? "Security · Password" : "Security · Change password"}
+              </CardTitle>
               <CardDescription>
-                Changing it signs you out of every device immediately, this one included.
+                {user.gp3_code
+                  ? "You sign in with your GP3 username and password. To change your password, change it in GP3."
+                  : "Changing it signs you out of every device immediately, this one included."}
               </CardDescription>
             </CardHeader>
+            {user.gp3_code ? null : (
             <CardBody>
               <form onSubmit={changePassword} className="space-y-4" noValidate>
                 <Field label="Current password" htmlFor="current-password" required>
@@ -222,6 +236,7 @@ export default function ProfilePage() {
                 </div>
               </form>
             </CardBody>
+            )}
           </Card>
 
           {/* ------------------------------------ what you cannot do */}

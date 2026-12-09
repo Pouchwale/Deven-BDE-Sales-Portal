@@ -540,8 +540,10 @@ def _org_names(nodes) -> list[str]:
 
 
 def test_an_inactive_account_drops_out_of_every_headcount(client, users, db) -> None:
-    """One flag, every list: an inactive account from before deactivation was
-    removed is counted nowhere until somebody deletes it."""
+    """One flag, every list: an inactive account is counted nowhere until
+    somebody deletes it. The one exception is the dashboard's score card,
+    where the owner wants people who have left kept on view, marked inactive
+    (2026-12-09), so their row is there but says so."""
     target = users["Bimal"]
     headers = sign_in(client, users["Shail Patel"])
 
@@ -551,8 +553,9 @@ def test_an_inactive_account_drops_out_of_every_headcount(client, users, db) -> 
     _mark_inactive(db, target)
 
     dashboard = client.get("/api/dashboard", headers=headers).json()
-    assert target.name not in [row["name"] for row in dashboard["reports"]]
-    assert all(row["is_active"] for row in dashboard["reports"])
+    row = next(r for r in dashboard["reports"] if r["name"] == target.name)
+    assert row["is_active"] is False
+    assert dashboard["org"]["active_users"] == before_dash["org"]["active_users"] - 1
 
     chart = client.get("/api/users/org-chart", headers=headers).json()
     assert target.name not in _org_names(chart)

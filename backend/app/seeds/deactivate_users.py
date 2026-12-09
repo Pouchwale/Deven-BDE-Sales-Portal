@@ -32,7 +32,6 @@ from sqlalchemy.orm import Session
 
 import app.models  # noqa: F401  (registers every mapper)
 from app.core.config import settings
-from app.core.constants import PENDING_LEADS_USER_ID
 from app.core.errors import ApiError
 from app.core.usernames import normalise_login
 from app.db.session import SessionLocal
@@ -101,7 +100,8 @@ def preview(db: Session, usernames: list[str]) -> int:
 def apply(db: Session, usernames: list[str], *, expect_leads: int) -> int:
     """Make the change and prove it. The caller commits."""
     people = _find(db, usernames)
-    before, held_before = _totals(db), _held_by(db, PENDING_LEADS_USER_ID)
+    held_by = pending_leads.holder_id(db)
+    before, held_before = _totals(db), _held_by(db, held_by)
 
     moved = 0
     for person in people:
@@ -118,8 +118,8 @@ def apply(db: Session, usernames: list[str], *, expect_leads: int) -> int:
         )
     if _totals(db) != before:
         raise Refused("The total number of records changed, which must never happen.")
-    if _held_by(db, PENDING_LEADS_USER_ID) != held_before + moved:
-        raise Refused("Pending Leads does not hold exactly what was moved.")
+    if _held_by(db, pending_leads.holder_id(db)) != held_before + moved:
+        raise Refused("The holder does not hold exactly what was moved.")
     for person in people:
         if person.is_active or _held_by(db, person.id):
             raise Refused(f"{person.name} is still active or still holds leads.")

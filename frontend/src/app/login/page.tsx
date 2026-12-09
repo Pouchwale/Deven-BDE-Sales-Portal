@@ -92,6 +92,10 @@ export default function LoginPage() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  // Two steps, like most sign-ins: the username first, then the password on
+  // its own screen, where the browser can fill in the one it saved for that
+  // username (owner's request, 2026-12-09).
+  const [step, setStep] = useState<"username" | "password">("username");
   const [submitting, setSubmitting] = useState(false);
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -202,8 +206,37 @@ export default function LoginPage() {
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (step === "username") {
+      // Nothing is sent yet, so this step can never say whether an account
+      // exists.
+      if (!identifier.trim()) {
+        setError("Enter your username.");
+        signalFailure();
+        return;
+      }
+      setError(null);
+      setStep("password");
+      return;
+    }
     await attemptSignIn(identifier, password);
   }
+
+  function changeUsername() {
+    setStep("username");
+    setPassword("");
+    setError(null);
+  }
+
+  // The password box takes the cursor as soon as it appears; that is also
+  // when the browser offers the saved password. Only on a change of step:
+  // the first screen's focus is handled above (not on phones, not under the
+  // intro).
+  const shownStep = useRef(step);
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    document.getElementById(step === "password" ? "password" : "identifier")?.focus();
+  }, [step]);
 
   // Once signed in this page shows a spinner and redirects - except while
   // it is the one signing in, when it stays up for the take-off.
@@ -253,6 +286,7 @@ export default function LoginPage() {
           </p>
 
           <form ref={formRef} onSubmit={onSubmit} className="mt-7 space-y-4" noValidate>
+            {step === "username" ? (
             <Field label="Username or email" htmlFor="identifier" required>
               <Input
                 id="identifier"
@@ -271,7 +305,38 @@ export default function LoginPage() {
                 invalid={Boolean(error)}
               />
             </Field>
+            ) : (
+              <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-ink bg-surface-2 px-3 py-2.5">
+                <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-content">
+                  <UserRound className="size-4 shrink-0 text-subtle" aria-hidden />
+                  <span className="truncate" data-testid="signing-in-as">
+                    {identifier.trim()}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={changeUsername}
+                  disabled={submitting}
+                  className="shrink-0 text-[12.5px] font-bold text-brand-700 hover:underline disabled:opacity-50 dark:text-brand-300"
+                >
+                  Change
+                </button>
+                {/* For the browser's password manager: whose password this
+                    is, so it can fill in the one it saved for them. */}
+                <input
+                  type="text"
+                  name="username"
+                  autoComplete="username"
+                  value={identifier.trim()}
+                  readOnly
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="sr-only"
+                />
+              </div>
+            )}
 
+            {step === "password" ? (
             <Field label="Password" htmlFor="password" required>
               <div className="relative">
                 <Input
@@ -304,6 +369,7 @@ export default function LoginPage() {
                 </button>
               </div>
             </Field>
+            ) : null}
 
             {error ? <InlineError>{error}</InlineError> : null}
             {waking ? (
@@ -317,7 +383,13 @@ export default function LoginPage() {
                 the brand's own pouch spinner instead of a ring. */}
             <Button type="submit" size="lg" className="w-full" disabled={submitting} aria-busy={submitting}>
               {submitting ? <PouchSpinner /> : null}
-              {waking ? "Starting server…" : submitting ? "Signing in…" : "Sign in"}
+              {waking
+                ? "Starting server…"
+                : submitting
+                  ? "Signing in…"
+                  : step === "username"
+                    ? "Next"
+                    : "Sign in"}
               {submitting ? null : <ArrowRight className="size-4" aria-hidden />}
             </Button>
           </form>

@@ -258,6 +258,8 @@ export interface ReportRow {
   title: string | null;
   team_name: string | null;
   is_active: boolean;
+  /** Holds the leads of people who have left; their score is fixed at 0%. */
+  holds_leads: boolean;
   open_leads: number;
   converted: number;
   references_taken: number;

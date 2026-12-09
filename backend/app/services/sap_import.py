@@ -198,9 +198,10 @@ def import_rows(
     owners.update({_match_key(u.name): u for u in users if u.is_active})
     inactive_names = {_match_key(u.name) for u in users if not u.is_active}
     inactive_names |= {name for name, u in former if not u.is_active}
-    holding = next(
-        (u for u in users if u.id == PENDING_LEADS_USER_ID and u.is_active), None
-    )
+    from app.services.pending_leads import holder_id
+
+    held_by = holder_id(db)
+    holding = next((u for u in users if u.id == held_by and u.is_active), None)
     names: dict[uuid.UUID | None, str] = {u.id: u.name for u in users}
 
     batch = SapImport(

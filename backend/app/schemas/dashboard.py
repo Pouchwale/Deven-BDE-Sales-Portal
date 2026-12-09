@@ -134,6 +134,8 @@ class ReportRow(BaseModel):
     title: str | None = None
     team_name: str | None = None
     is_active: bool
+    #: Holds the leads of people who have left; their score is fixed at 0.
+    holds_leads: bool = False
     open_leads: int
     converted: int
     references_taken: int

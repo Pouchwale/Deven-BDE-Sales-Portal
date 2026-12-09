@@ -25,7 +25,10 @@ import type { ReportRow } from "@/types/api";
  *
  * The server sorts stalest first: the person with nothing recent is the one
  * worth looking at, and burying them at the bottom of an alphabetical list is
- * how they stay buried.
+ * how they stay buried. On top of that (owner, 2026-12-09): the person who
+ * holds the leads of people who have left comes first, at a fixed 0%; then
+ * the people who have left, faded and struck through like a menu item that
+ * is switched off; then everyone else.
  */
 export function ReportsTable({
   reports,
@@ -70,7 +73,11 @@ export function ReportsTable({
             </THead>
             <TBody>
               {reports.map((row) => (
-                <TR key={row.user_id}>
+                <TR
+                  key={row.user_id}
+                  className={cn(!row.is_active && "opacity-50")}
+                  title={row.is_active ? undefined : `${row.name} has left (inactive)`}
+                >
                   <TD>
                     <Link
                       href={`/team?focus=${row.user_id}`}
@@ -78,10 +85,19 @@ export function ReportsTable({
                     >
                       <Avatar name={row.name} size="xs" />
                       <span className="min-w-0">
-                        <span className="block truncate font-medium text-content">
+                        <span
+                          className={cn(
+                            "block truncate font-medium",
+                            row.is_active ? "text-content" : "text-subtle line-through",
+                          )}
+                        >
                           {row.name}
                         </span>
-                        {row.title ? (
+                        {row.holds_leads ? (
+                          <span className="block truncate text-[12px] text-subtle">
+                            Holds the leads of people who left
+                          </span>
+                        ) : row.title ? (
                           <span className="block truncate text-[12px] text-subtle">
                             {row.title}
                           </span>
@@ -139,12 +155,16 @@ export function ReportsTable({
                     data-label="Score"
                     align="right"
                     title={
-                      row.eligible_accounts > 0
+                      row.holds_leads
+                        ? "Holds the leads of people who have left, so the score stays at 0%"
+                        : row.eligible_accounts > 0
                         ? `${row.references_on_eligible} of ${row.eligible_accounts} eligible accounts gave a reference`
                         : "No eligible accounts yet"
                     }
                   >
-                    {row.eligible_accounts === 0 ? (
+                    {row.holds_leads ? (
+                      <span className="font-medium text-content">0%</span>
+                    ) : row.eligible_accounts === 0 ? (
                       <span className="text-subtle">—</span>
                     ) : (
                       <span

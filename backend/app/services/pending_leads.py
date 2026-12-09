@@ -12,6 +12,11 @@ them back together.
 
 Nobody signs in as Pending Leads: it has no known password, and sign-in
 refuses it by id (app/api/auth.py) even if one is ever set.
+
+A real person can be chosen to hold these leads instead (`set_holder`).
+From then on an inactive person's leads go straight to them, the Pending
+leads tab lists the leads they hold, and the empty Pending Leads account
+is retired.
 """
 from __future__ import annotations
 
@@ -43,6 +48,7 @@ from app.models.lead import Lead, LeadActivity
 from app.models.org import User
 from app.models.post_sale import PostSaleRecord
 from app.models.reference import CustomerReference
+from app.models.system import AppSetting
 from app.services import audit, notifications
 from app.services import leads as lead_service
 from app.services.sap_import import SAP_LEAD_REF_PREFIX
@@ -219,6 +225,111 @@ def _move(
     db.flush()
 
 
+# ------------------------------------------------------------ the holder
+#: app_settings key naming the person who holds leads from people who leave.
+#: Not set: the Pending Leads account holds them. Not one of the editable
+#: settings, so no settings screen lists it.
+HOLDER_KEY = "internal.leads_holder"
+
+
+def holder_id(db: Session) -> uuid.UUID:
+    """Who receives an inactive person's leads: the chosen person while they
+    are active, otherwise the Pending Leads account."""
+    row = db.get(AppSetting, HOLDER_KEY)
+    if row is not None and row.value:
+        chosen = db.get(User, uuid.UUID(row.value))
+        if chosen is not None and chosen.is_active:
+            return chosen.id
+    return PENDING_LEADS_USER_ID
+
+
+def holder(db: Session, *, actor_id: uuid.UUID | None = None) -> User:
+    chosen = holder_id(db)
+    if chosen == PENDING_LEADS_USER_ID:
+        return ensure_account(db, actor_id=actor_id)
+    return db.get(User, chosen)
+
+
+def set_holder(db: Session, person: User, *, actor_id: uuid.UUID | None = None) -> Holdings:
+    """Make `person` the one who holds leads from people who leave. Caller commits.
+
+    Everything the current holder holds moves to them, customers and all. If
+    that was the Pending Leads account, it is then empty and made inactive:
+    nobody needs it any more. Safe to repeat.
+    """
+    if not person.is_active:
+        raise invalid(f"{person.name} is inactive, so cannot hold leads.")
+    if person.role == Role.SUPER_ADMIN or person.id == PENDING_LEADS_USER_ID:
+        raise invalid("Choose a person to hold the leads.")
+    previous = holder_id(db)
+    holdings = Holdings()
+    if previous != person.id:
+        leads = list(
+            db.execute(
+                select(Lead).where(Lead.assigned_to_user_id == previous).order_by(Lead.id)
+            ).scalars()
+        )
+        holdings = _collect(db, leads, previous)
+        owned = set(
+            db.execute(select(Customer.id).where(Customer.owner_user_id == previous)).scalars()
+        )
+        if owned - holdings.customer_ids:
+            raise conflict(
+                "The current holder owns customers with no lead to move with them, "
+                "so nothing was changed."
+            )
+        previous_name = db.get(User, previous).name if db.get(User, previous) else ACCOUNT_NAME
+        if leads:
+            _move(
+                db,
+                holdings,
+                person,
+                actor_id=actor_id,
+                remark=(
+                    f"Moved from {previous_name} to {person.name}, who now holds "
+                    "the leads of people who have left."
+                ),
+            )
+    row = db.get(AppSetting, HOLDER_KEY)
+    if row is None:
+        db.add(
+            AppSetting(
+                key=HOLDER_KEY,
+                value=str(person.id),
+                value_type="str",
+                description="Internal: who holds the leads of people who have left.",
+            )
+        )
+    else:
+        row.value = str(person.id)
+
+    account = get_account(db)
+    retired = False
+    if account is not None and account.is_active:
+        db.flush()
+        if not db.execute(
+            select(Lead.id).where(Lead.assigned_to_user_id == account.id).limit(1)
+        ).first():
+            account.is_active = False
+            account.deactivated_at = utcnow()
+            retired = True
+    audit.record(
+        db,
+        actor_id=actor_id,
+        action=AuditAction.USER_UPDATED,
+        entity_type=EntityType.USER,
+        entity_id=person.id,
+        before={"holds_leads_of_people_who_left": False},
+        after={
+            "holds_leads_of_people_who_left": True,
+            "moved": holdings.audit_ids() if holdings.leads else None,
+            "pending_leads_account_retired": retired,
+        },
+    )
+    db.flush()
+    return holdings
+
+
 # ----------------------------------------------------- person -> holding
 def plan_deactivation(db: Session, person: User) -> Holdings:
     """What making `person` inactive would move. Reads only.
@@ -228,6 +339,11 @@ def plan_deactivation(db: Session, person: User) -> Holdings:
     """
     if person.id == PENDING_LEADS_USER_ID:
         raise invalid("Pending Leads itself cannot be made inactive this way.")
+    if person.id == holder_id(db):
+        raise invalid(
+            f"{person.name} holds the leads of people who have left. Choose "
+            "somebody else to hold them first."
+        )
     if person.role == Role.SUPER_ADMIN:
         raise invalid("A Super Admin cannot be made inactive this way.")
     reports = list(
@@ -270,14 +386,17 @@ def deactivate(
     holdings = plan_deactivation(db, person)
     if not person.is_active and not holdings.leads:
         return holdings
+    target_name = None
     if holdings.leads:
+        target = holder(db, actor_id=actor_id)
+        target_name = target.name
         _move(
             db,
             holdings,
-            ensure_account(db, actor_id=actor_id),
+            target,
             actor_id=actor_id,
             remark=(
-                f"Moved from {person.name} to {ACCOUNT_NAME}: "
+                f"Moved from {person.name} to {target.name}: "
                 f"{person.name}'s account was made inactive."
             ),
         )
@@ -296,7 +415,7 @@ def deactivate(
         after={
             "is_active": False,
             "sessions_ended": ended,
-            "moved_to": ACCOUNT_NAME if holdings.leads else None,
+            "moved_to": target_name,
             "moved": holdings.audit_ids() if holdings.leads else None,
         },
     )
@@ -311,7 +430,7 @@ def list_pending(
     return lead_service.list_leads(
         db,
         ALL,
-        assigned_to=PENDING_LEADS_USER_ID,
+        assigned_to=holder_id(db),
         search=search,
         page=page,
         page_size=page_size,
@@ -336,7 +455,9 @@ def assign(
     wanted = set(lead_ids)
     if not wanted:
         raise invalid("Choose at least one lead.", field="lead_ids")
-    if to_user_id == PENDING_LEADS_USER_ID:
+    held_by = holder_id(db)
+    held_name = db.get(User, held_by).name if db.get(User, held_by) else ACCOUNT_NAME
+    if to_user_id in (PENDING_LEADS_USER_ID, held_by):
         raise invalid("Choose a person to assign these leads to.", field="to_user_id")
     receiver = lead_service._require_assignable(db, actor, to_user_id)
 
@@ -344,7 +465,7 @@ def assign(
     leads = list(
         db.execute(
             select(Lead)
-            .where(Lead.id.in_(wanted), Lead.assigned_to_user_id == PENDING_LEADS_USER_ID)
+            .where(Lead.id.in_(wanted), Lead.assigned_to_user_id == held_by)
             .order_by(Lead.id)
             .with_for_update()
         ).scalars()
@@ -355,13 +476,13 @@ def assign(
             ErrorCode.CONFLICT,
         )
 
-    holdings = _collect(db, leads, PENDING_LEADS_USER_ID)
+    holdings = _collect(db, leads, held_by)
     _move(
         db,
         holdings,
         receiver,
         actor_id=actor.id,
-        remark=f"Assigned from {ACCOUNT_NAME} to {receiver.name} by {actor.name}.",
+        remark=f"Assigned from {held_name} to {receiver.name} by {actor.name}.",
     )
 
     only = leads[0] if len(leads) == 1 else None
@@ -374,7 +495,7 @@ def assign(
             if only
             else f"{len(leads)} leads assigned to you"
         ),
-        body=f"{actor.name} assigned {'it' if only else 'them'} to you from {ACCOUNT_NAME}.",
+        body=f"{actor.name} assigned {'it' if only else 'them'} to you from {held_name}.",
         entity_type=EntityType.LEAD if only else None,
         entity_id=only.id if only else None,
     )
@@ -385,7 +506,7 @@ def assign(
             action=AuditAction.LEAD_REASSIGNED,
             entity_type=EntityType.LEAD,
             entity_id=lead.id,
-            before={"assigned_to_user_id": PENDING_LEADS_USER_ID},
+            before={"assigned_to_user_id": held_by},
             after={"assigned_to_user_id": receiver.id},
             ip_address=ip_address,
         )
@@ -395,7 +516,7 @@ def assign(
         action=AuditAction.LEAD_ASSIGNED,
         entity_type=EntityType.USER,
         entity_id=receiver.id,
-        before={"held_by": ACCOUNT_NAME},
+        before={"held_by": held_name},
         after={"moved": holdings.audit_ids()},
         ip_address=ip_address,
     )

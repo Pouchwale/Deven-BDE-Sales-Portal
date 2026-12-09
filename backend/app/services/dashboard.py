@@ -21,6 +21,7 @@ from app.core.constants import (
     AuditAction,
     LeadStatus,
     OPEN_LEAD_STATUSES,
+    PENDING_LEADS_USER_ID,
     ReferenceStatus,
     Role,
 )
@@ -114,9 +115,13 @@ def _build(db: Session, actor: User) -> dict:
     if shape == "ADMIN":
         result["teams"] = _team_rollup(db)
         result["imports"] = _import_health(db)
-        result["reports"] = report_rows(db, scope, exclude_id=actor.id, limit=25)
+        result["reports"] = report_rows(
+            db, scope, exclude_id=actor.id, limit=25, include_inactive=True
+        )
     elif shape == "MANAGER":
-        result["reports"] = report_rows(db, scope, exclude_id=actor.id)
+        result["reports"] = report_rows(
+            db, scope, exclude_id=actor.id, include_inactive=True
+        )
         # The team figure above covers the whole subtree; a manager who also
         # carries accounts of their own is scored on those separately.
         own = metrics.reference_scores_by_user(db, [actor.id], today=date.today())[actor.id]
@@ -283,6 +288,7 @@ def report_rows(
     *,
     exclude_id: uuid.UUID,
     limit: int | None = None,
+    include_inactive: bool = False,
 ) -> list[dict]:
     """Per-person activity for everyone in the caller's subtree.
 
@@ -294,11 +300,18 @@ def report_rows(
     # ordering by least-recent-activity would pin them to the top of the table
     # forever. This one filter also covers the assistant, which reads these
     # same rows through user_service.team_workload.
+    #
+    # The dashboard asks for inactive people too (include_inactive): the
+    # owner wants people who have left kept on the score card, faded, under
+    # the person now holding their leads.
+    from app.services.pending_leads import holder_id
+
+    held_by = holder_id(db)
     stmt = (
         select(User)
         .where(
             User.id != exclude_id,
-            User.is_active.is_(True),
+            User.id != PENDING_LEADS_USER_ID,
             # The Super Admin runs the portal and carries no pipeline; a row
             # of zeroes for them is noise in a table about people's work.
             User.role != Role.SUPER_ADMIN,
@@ -306,6 +319,8 @@ def report_rows(
         # `team_name` below reads the relationship for every row.
         .options(selectinload(User.team))
     )
+    if not include_inactive:
+        stmt = stmt.where(User.is_active.is_(True))
     if scope is not ALL:
         stmt = stmt.where(User.id.in_(scope))
     users = list(db.execute(stmt.order_by(User.name)).scalars().all())
@@ -421,13 +436,20 @@ def report_rows(
             "followups_due": reference_followups.get(user.id, 0) + lead_followups.get(user.id, 0),
             "eligible_accounts": scores[user.id]["eligible"],
             "references_on_eligible": scores[user.id]["taken"],
-            "reference_score": scores[user.id]["score"],
+            # The holder carries other people's leads, so their own score is
+            # fixed at 0% (owner's rule, 2026-12-09).
+            "reference_score": 0.0 if user.id == held_by else scores[user.id]["score"],
+            "holds_leads": user.id == held_by,
             "last_activity_at": last_activity.get(user.id),
         }
         for user in users
     ]
     # Staleness first: the person with nothing recent is the one to look at.
     rows.sort(key=lambda r: (r["last_activity_at"] is not None, r["last_activity_at"]))
+    # Then the owner's order on top: the holder first, then the people who
+    # have left (whose leads the holder now has), then everyone else. A
+    # stable sort keeps the staleness order inside each group.
+    rows.sort(key=lambda r: (not r["holds_leads"], r["is_active"]))
     return rows[:limit] if limit else rows
 
 

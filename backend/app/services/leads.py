@@ -333,7 +333,9 @@ def update_lead(
     assignee: User | None = None
 
     if new_assignee_id is not None and new_assignee_id != lead.assigned_to_user_id:
-        if lead.assigned_to_user_id == PENDING_LEADS_USER_ID:
+        from app.services.pending_leads import holder_id
+
+        if lead.assigned_to_user_id in (PENDING_LEADS_USER_ID, holder_id(db)):
             # This edit moves the lead alone; pending_leads.assign also
             # moves its customer, invoices and references.
             raise conflict(

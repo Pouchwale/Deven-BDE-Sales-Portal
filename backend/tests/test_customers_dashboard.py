@@ -197,6 +197,8 @@ def test_manager_dashboard_is_scoped_to_the_subtree(client, users) -> None:
             "last_activity_at",
             # The reference score and the two numbers it is computed from.
             "eligible_accounts", "references_on_eligible", "reference_score",
+            # Whether this person holds the leads of people who have left.
+            "holds_leads",
         }, row["name"]
         # "References assigned" is the eligible book; what was taken from it
         # can never exceed it.

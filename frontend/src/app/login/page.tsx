@@ -11,6 +11,7 @@ import { BrandLogo } from "@/components/layout/BrandLogo";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Form";
 import { InlineError, Spinner } from "@/components/ui/Feedback";
+import { offerToRememberSignIn } from "@/lib/rememberSignIn";
 import { ApiError, SERVER_UNAVAILABLE } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/lib/auth";
@@ -163,6 +164,14 @@ export default function LoginPage() {
     for (;;) {
       try {
         const signedIn = await signIn(withIdentifier.trim(), withPassword);
+        // The browser's "Save password?" offer, saved under the username
+        // the account really has, whatever was typed (an email or full name
+        // works too). Not awaited: the prompt must never hold up sign-in.
+        void offerToRememberSignIn(
+          signedIn.username ?? withIdentifier.trim(),
+          withPassword,
+          signedIn.name,
+        );
         // The pouches take off on the wind, then the dashboard slides in
         // (html[data-arrive] in globals.css). The flag clears itself.
         if (!prefersReducedMotion()) {
@@ -255,7 +264,7 @@ export default function LoginPage() {
                 spellCheck={false}
                 autoFocus
                 required
-                placeholder="Your username, e.g. parag"
+                placeholder="Your username"
                 icon={<UserRound className="size-4" />}
                 value={identifier}
                 onChange={(event) => setIdentifier(event.target.value)}

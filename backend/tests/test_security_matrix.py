@@ -150,6 +150,7 @@ ROLE_MATRIX = [
     ("GET", "/api/chat/status", ALL_ROLES),
     ("GET", "/api/chat/conversations", ALL_ROLES),
     ("GET", "/api/users", ("super_admin", "admin", "bde_manager", "sales_manager")),
+    ("GET", "/api/team-scores", ("super_admin", "admin", "bde_manager", "sales_manager")),
     ("GET", "/api/users/org-chart", ("super_admin", "admin", "bde_manager", "sales_manager")),
     ("GET", "/api/users/actionable", ("super_admin", "admin", "bde_manager", "sales_manager")),
     ("GET", "/api/admin/settings", ("super_admin", "admin")),

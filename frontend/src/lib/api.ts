@@ -30,6 +30,7 @@ import type {
   CustomerDetail,
   CustomerStats,
   Dashboard,
+  TeamScores,
   Department,
   DryRunResult,
   Feedback,
@@ -813,6 +814,9 @@ export const api = {
   },
 
   dashboard: (signal?: AbortSignal) => request<Dashboard>("/api/dashboard", { signal }),
+  /** Admins and managers: each team's whole reference score. */
+  teamScores: (signal?: AbortSignal) =>
+    request<TeamScores>("/api/team-scores", { signal }),
 
   chat: {
     // Not gated on the feature flag: a truthful `false` is what decides

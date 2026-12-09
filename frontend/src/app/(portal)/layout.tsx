@@ -18,6 +18,7 @@ const TITLES: [prefix: string, title: string][] = [
   ["/dashboard", "Dashboard"],
   ["/references", "Reference Tracking"],
   ["/leads", "Assigned Leads"],
+  ["/team-scores", "Team scores"],
   ["/feedback", "Feedback & Reviews"],
   ["/admin/backups", "Back-Up & Restore"],
   ["/notifications", "Notifications"],

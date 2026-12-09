@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Eye, EyeOff, Lock, UserRound } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, KeyRound, Lock, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -282,12 +282,12 @@ export default function LoginPage() {
 
           <h1 className="text-[30px] font-black leading-none text-content">Welcome back</h1>
           <p className="mt-2 text-[13.5px] font-semibold text-muted">
-            Sign in to the BDE &amp; Sales Portal.
+            Sign in with your GP3 username and password.
           </p>
 
           <form ref={formRef} onSubmit={onSubmit} className="mt-7 space-y-4" noValidate>
             {step === "username" ? (
-            <Field label="Username or email" htmlFor="identifier" required>
+            <Field label="Username" htmlFor="identifier" required>
               <Input
                 id="identifier"
                 name="username"
@@ -298,7 +298,7 @@ export default function LoginPage() {
                 spellCheck={false}
                 autoFocus
                 required
-                placeholder="Your username"
+                placeholder="firstname.lastname"
                 icon={<UserRound className="size-4" />}
                 value={identifier}
                 onChange={(event) => setIdentifier(event.target.value)}
@@ -383,14 +383,19 @@ export default function LoginPage() {
                 the brand's own pouch spinner instead of a ring. */}
             <Button type="submit" size="lg" className="w-full" disabled={submitting} aria-busy={submitting}>
               {submitting ? <PouchSpinner /> : null}
+              {!submitting && step === "username" ? (
+                <KeyRound className="size-4" aria-hidden />
+              ) : null}
               {waking
                 ? "Starting server…"
                 : submitting
                   ? "Signing in…"
                   : step === "username"
-                    ? "Next"
+                    ? "Continue"
                     : "Sign in"}
-              {submitting ? null : <ArrowRight className="size-4" aria-hidden />}
+              {submitting || step === "username" ? null : (
+                <ArrowRight className="size-4" aria-hidden />
+              )}
             </Button>
           </form>
         </div>

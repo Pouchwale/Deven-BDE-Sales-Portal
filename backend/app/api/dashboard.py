@@ -4,12 +4,13 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.core.constants import ErrorCode
-from app.core.deps import CurrentUser, DbSession
+from app.core.deps import CurrentUser, DbSession, LeadershipUser
 from app.core.errors import ApiError
 from app.core.ratelimit import SlidingWindowLimiter
 from app.models.org import User
-from app.schemas.dashboard import DashboardOut
+from app.schemas.dashboard import DashboardOut, TeamScoresOut
 from app.services import dashboard as dashboard_service
+from app.services import team_scores
 
 router = APIRouter(tags=["dashboard"])
 
@@ -37,3 +38,11 @@ def check_analytics_rate(actor: User, bucket: str) -> None:
 def get_dashboard(actor: CurrentUser, db: DbSession) -> DashboardOut:
     check_analytics_rate(actor, "dashboard")
     return DashboardOut(**dashboard_service.build(db, actor))
+
+
+@router.get("/team-scores", response_model=TeamScoresOut)
+def get_team_scores(actor: LeadershipUser, db: DbSession) -> TeamScoresOut:
+    """Each team's whole reference score: every team for an administrator,
+    their own team for a manager (services/team_scores.py)."""
+    check_analytics_rate(actor, "team-scores")
+    return TeamScoresOut(**team_scores.build(db, actor))

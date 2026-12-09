@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Target,
+  Trophy,
   UserRound,
   Users,
   DatabaseBackup,
@@ -63,6 +64,9 @@ function navigation(role: Role, unread: number): { section: string; items: NavIt
           visible: () => true,
         },
         { href: "/leads", label: "Assigned Leads", icon: Target, visible: () => true },
+        // Each team's whole score: administrators see every team, a
+        // manager their own (GET /api/team-scores checks the same).
+        { href: "/team-scores", label: "Team scores", icon: Trophy, visible: isLeadership },
         {
           href: "/feedback",
           label: "Feedback & Reviews",

@@ -194,3 +194,31 @@ class DashboardOut(BaseModel):
     teams: list[TeamRollup] = []          # ADMIN
     reports: list[ReportRow] = []         # ADMIN + MANAGER
     imports: list[ImportHealth] = []      # ADMIN
+
+
+# ------------------------------------------------------------ team scores
+class TeamScorePerson(BaseModel):
+    user_id: uuid.UUID
+    name: str
+    role: str
+    eligible_accounts: int
+    references_on_eligible: int
+    reference_score: float
+
+
+class TeamScore(BaseModel):
+    """One team's whole reference score: a manager and everybody below them."""
+
+    name: str
+    manager_id: uuid.UUID | None = None
+    members: int
+    eligible_accounts: int
+    references_on_eligible: int
+    reference_score: float
+    people: list[TeamScorePerson] = []
+
+
+class TeamScoresOut(BaseModel):
+    #: Administrators only: the whole company together.
+    overall: TeamScore | None = None
+    teams: list[TeamScore] = []

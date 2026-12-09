@@ -273,6 +273,30 @@ export interface ReportRow {
   last_activity_at: string | null;
 }
 
+/** One team's whole reference score: a manager and everyone below them. */
+export interface TeamScore {
+  name: string;
+  manager_id: string | null;
+  members: number;
+  eligible_accounts: number;
+  references_on_eligible: number;
+  reference_score: number;
+  people: {
+    user_id: string;
+    name: string;
+    role: Role;
+    eligible_accounts: number;
+    references_on_eligible: number;
+    reference_score: number;
+  }[];
+}
+
+export interface TeamScores {
+  /** Administrators only: the whole company together. */
+  overall: TeamScore | null;
+  teams: TeamScore[];
+}
+
 export interface DashboardDepartmentRating {
   department_id: string;
   department_name: string;
